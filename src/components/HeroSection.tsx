@@ -11,8 +11,8 @@ import type { FormEvent } from 'react';
 import { formatBDT, getDiscountPercent, type Product } from '../lib/types';
 import { PWAInstallButton } from './PWAInstallButton';
 
-const AIR_HERO_PORTRAIT_URL =
-  '/src/assets/images/kalyxbd_air_hero_male_1798204376906.jpg';
+const AIR_HERO_COLLECTION_URL =
+  '/src/assets/images/kalyxbd_air_hero_collection_1798386937146.jpg';
 
 interface HeroSectionProps {
   storeName: string;
@@ -57,20 +57,20 @@ export function HeroSection({
     <section id="top" className="kalyx-air-hero border-b border-slate-200/70">
       {/* Full-bleed atmospheric studio hero canvas */}
       <div className="relative overflow-hidden pt-20 pb-8 sm:pt-24 sm:pb-12 lg:min-h-[640px] flex flex-col justify-between">
-        {/* Centered editorial studio portrait with soft seamless edge blend */}
+        {/* Centered editorial clothing & electronics showcase with soft seamless edge blend */}
         <div
           aria-hidden="true"
           className="pointer-events-none select-none absolute inset-0 flex items-center justify-center overflow-hidden"
         >
           <img
-            src={AIR_HERO_PORTRAIT_URL}
+            src={AIR_HERO_COLLECTION_URL}
             alt=""
             referrerPolicy="no-referrer"
-            className="h-full w-full max-w-[1600px] object-cover object-top opacity-95"
+            className="h-full w-full max-w-[1600px] object-cover object-[50%_58%] opacity-98"
           />
           {/* Subtle vertical haze so top nav & bottom floating bar stay ultra crisp */}
-          <div className="absolute inset-0 bg-gradient-to-b from-[#eaf1f9]/75 via-transparent to-[#e8f0f8]/92" />
-          <div className="absolute inset-0 bg-gradient-to-r from-[#e5edf6]/85 via-transparent to-[#e5edf6]/85" />
+          <div className="absolute inset-0 bg-gradient-to-b from-[#eaf1f9]/55 via-transparent to-[#e8f0f8]/80" />
+          <div className="absolute inset-0 bg-gradient-to-r from-[#e5edf6]/60 via-transparent to-[#e5edf6]/60" />
         </div>
 
         {/* Floating Frosted-Glass Feature Cards (Desktop negative-space wings) */}
@@ -126,7 +126,7 @@ export function HeroSection({
             </div>
           </div>
 
-          {/* Center spacer for the studio model portrait (mobile shows crisp headline) */}
+          {/* Center spacer for the clothing & electronics showcase (mobile shows crisp headline) */}
           <div className="lg:col-span-4 min-h-[260px] sm:min-h-[320px] flex flex-col justify-end items-center text-center">
             <h1
               className="lg:sr-only text-xl sm:text-2xl font-bold text-slate-900 leading-tight bg-white/75 backdrop-blur-md px-4 py-2 rounded-2xl border border-white/85 shadow-xs"
