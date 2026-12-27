@@ -169,6 +169,7 @@ export function ProductManagerModal({
     { id?: string; kind: 'url' | 'upload'; value: string }[]
   >([]);
   const [galleryUrlDraft, setGalleryUrlDraft] = useState('');
+  const [galleryError, setGalleryError] = useState('');
   const [uploadingGallery, setUploadingGallery] = useState(false);
   const [iconKey, setIconKey] = useState<IconKey>('tshirt');
   const [sourcePlatform, setSourcePlatform] = useState<SourcePlatform>('daraz');
@@ -291,6 +292,7 @@ export function ProductManagerModal({
       setCostPrice('');
       setSupplierNote('');
       setGalleryUrlDraft('');
+      setGalleryError('');
       setProductError('');
 
       const initialGallery: {
@@ -302,6 +304,7 @@ export function ProductManagerModal({
         .map((u) => ({ kind: 'url', value: u }));
       setGalleryItems(initialGallery);
 
+      let cancelled = false;
       if (
         !editingProduct.isStarterPreview &&
         editingProduct.galleryImageIds &&
@@ -323,6 +326,7 @@ export function ProductManagerModal({
             return null;
           })
         ).then((loaded) => {
+          if (cancelled) return;
           const validLoaded = loaded.filter(
             (x): x is { id: string; kind: 'upload'; value: string } => x !== null
           );
@@ -339,6 +343,7 @@ export function ProductManagerModal({
       if (!editingProduct.isStarterPreview) {
         void getDoc(doc(db, 'productMeta', editingProduct.id))
           .then((snap) => {
+            if (cancelled) return;
             if (snap.exists()) {
               const meta = snap.data();
               setCostPrice(
@@ -351,6 +356,9 @@ export function ProductManagerModal({
             // Ignore missing meta document
           });
       }
+      return () => {
+        cancelled = true;
+      };
     } else {
       setActiveTab(initialTab);
       setName('');
@@ -367,6 +375,7 @@ export function ProductManagerModal({
       setUploadedImageData('');
       setGalleryItems([]);
       setGalleryUrlDraft('');
+      setGalleryError('');
       setIconKey('tshirt');
       setSourcePlatform('daraz');
       setSourceUrl('');
@@ -549,18 +558,71 @@ export function ProductManagerModal({
   };
 
   const handleProductFileChange = async (e: ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
+    // Snapshot FileList BEFORE clearing input value (FileList is a live collection!)
+    const selectedFiles = e.target.files ? Array.from(e.target.files) : [];
     e.target.value = '';
-    if (!file) return;
+    if (selectedFiles.length === 0) return;
+
     setProductError('');
+    setGalleryError('');
     setUploadingPhoto(true);
     try {
-      const compressed = await compressImageFile(file, {
-        maxWidth: 720,
-        maxHeight: 540,
-      });
-      setUploadedImageData(compressed);
-      setImageUrl('');
+      const results = await Promise.allSettled(
+        selectedFiles.slice(0, LIMITS.PRODUCT_GALLERY_MAX + 1).map((file) =>
+          compressImageFile(file, {
+            maxWidth: 720,
+            maxHeight: 540,
+          })
+        )
+      );
+      const okImages = results
+        .filter((r): r is PromiseFulfilledResult<string> => r.status === 'fulfilled')
+        .map((r) => r.value);
+      const failedCount = results.length - okImages.length;
+
+      if (okImages.length === 0) {
+        const firstErr = results.find(
+          (r): r is PromiseRejectedResult => r.status === 'rejected'
+        );
+        setProductError(
+          firstErr?.reason instanceof Error
+            ? firstErr.reason.message
+            : 'ছবি আপলোড করতে সমস্যা হয়েছে।'
+        );
+        return;
+      }
+
+      const [firstImg, ...extraImgs] = okImages;
+      const shouldSetCover = selectedFiles.length === 1 || (!uploadedImageData && !imageUrl.trim());
+      if (shouldSetCover) {
+        setUploadedImageData(firstImg);
+        setImageUrl('');
+        if (extraImgs.length > 0) {
+          setGalleryItems((prev) =>
+            [
+              ...prev,
+              ...extraImgs.map((val) => ({ kind: 'upload' as const, value: val })),
+            ].slice(0, LIMITS.PRODUCT_GALLERY_MAX)
+          );
+        }
+      } else {
+        setGalleryItems((prev) =>
+          [
+            ...prev,
+            ...okImages.map((val) => ({ kind: 'upload' as const, value: val })),
+          ].slice(0, LIMITS.PRODUCT_GALLERY_MAX)
+        );
+      }
+
+      if (failedCount > 0) {
+        setGalleryError(
+          `${okImages.length}টি ছবি যোগ হয়েছে, কিন্তু ${failedCount}টি ছবি পড়া যায়নি (JPG/PNG/WebP ব্যবহার করুন)।`
+        );
+      } else if (selectedFiles.length > LIMITS.PRODUCT_GALLERY_MAX + 1) {
+        setGalleryError(
+          `সর্বোচ্চ ১টি কভার + ${LIMITS.PRODUCT_GALLERY_MAX}টি অতিরিক্ত ছবি যোগ করা যাবে।`
+        );
+      }
     } catch (err) {
       setProductError(
         err instanceof Error ? err.message : 'ছবি আপলোড করতে সমস্যা হয়েছে।'
@@ -571,31 +633,61 @@ export function ProductManagerModal({
   };
 
   const handleGalleryFilesChange = async (e: ChangeEvent<HTMLInputElement>) => {
-    const fileList = e.target.files;
+    // Snapshot FileList BEFORE clearing input value (otherwise FileList becomes empty!)
+    const selectedFiles = e.target.files ? Array.from(e.target.files) : [];
     e.target.value = '';
-    if (!fileList || fileList.length === 0) return;
+    if (selectedFiles.length === 0) return;
+
     const remaining = LIMITS.PRODUCT_GALLERY_MAX - galleryItems.length;
     if (remaining <= 0) {
-      setProductError(`সর্বোচ্চ ${LIMITS.PRODUCT_GALLERY_MAX}টি অতিরিক্ত ছবি যোগ করা যাবে।`);
+      setGalleryError(
+        `সর্বোচ্চ ${LIMITS.PRODUCT_GALLERY_MAX}টি অতিরিক্ত ছবি যোগ করা যাবে। নতুন যোগ করতে আগের একটি সরান।`
+      );
       return;
     }
+
     setProductError('');
+    setGalleryError('');
     setUploadingGallery(true);
     try {
-      const files = Array.from(fileList).slice(0, remaining);
-      const compressed = await Promise.all(
-        files.map((file) =>
+      const batch = selectedFiles.slice(0, remaining);
+      const results = await Promise.allSettled(
+        batch.map((file) =>
           compressImageFile(file, { maxWidth: 720, maxHeight: 540 })
         )
       );
-      setGalleryItems((prev) =>
-        [
-          ...prev,
-          ...compressed.map((val) => ({ kind: 'upload' as const, value: val })),
-        ].slice(0, LIMITS.PRODUCT_GALLERY_MAX)
-      );
+      const okImages = results
+        .filter((r): r is PromiseFulfilledResult<string> => r.status === 'fulfilled')
+        .map((r) => r.value);
+      const failedCount = results.length - okImages.length;
+
+      if (okImages.length > 0) {
+        setGalleryItems((prev) =>
+          [
+            ...prev,
+            ...okImages.map((val) => ({ kind: 'upload' as const, value: val })),
+          ].slice(0, LIMITS.PRODUCT_GALLERY_MAX)
+        );
+      }
+
+      if (failedCount > 0) {
+        const firstErr = results.find(
+          (r): r is PromiseRejectedResult => r.status === 'rejected'
+        );
+        setGalleryError(
+          okImages.length > 0
+            ? `${okImages.length}টি ছবি যোগ হয়েছে, ${failedCount}টি ছবি যোগ করা যায়নি।`
+            : firstErr?.reason instanceof Error
+            ? firstErr.reason.message
+            : 'অতিরিক্ত ছবি আপলোড করতে সমস্যা হয়েছে।'
+        );
+      } else if (selectedFiles.length > remaining) {
+        setGalleryError(
+          `সর্বোচ্চ ${LIMITS.PRODUCT_GALLERY_MAX}টি অতিরিক্ত ছবি রাখা যায় — প্রথম ${remaining}টি যোগ করা হয়েছে।`
+        );
+      }
     } catch (err) {
-      setProductError(
+      setGalleryError(
         err instanceof Error
           ? err.message
           : 'অতিরিক্ত ছবি আপলোড করতে সমস্যা হয়েছে।'
@@ -609,15 +701,21 @@ export function ProductManagerModal({
     const clean = galleryUrlDraft.trim();
     if (!clean) return;
     if (galleryItems.length >= LIMITS.PRODUCT_GALLERY_MAX) {
-      setProductError(`সর্বোচ্চ ${LIMITS.PRODUCT_GALLERY_MAX}টি অতিরিক্ত ছবি যোগ করা যাবে।`);
+      setGalleryError(`সর্বোচ্চ ${LIMITS.PRODUCT_GALLERY_MAX}টি অতিরিক্ত ছবি যোগ করা যাবে।`);
       return;
     }
     if (!isValidUrlOrPath(clean)) {
-      setProductError('অতিরিক্ত ছবির লিংক অবশ্যই https:// অথবা / দিয়ে শুরু হতে হবে।');
+      setGalleryError('অতিরিক্ত ছবির লিংক অবশ্যই https:// অথবা / দিয়ে শুরু হতে হবে।');
       return;
     }
     setProductError('');
-    setGalleryItems((prev) => [...prev, { kind: 'url', value: clean }]);
+    setGalleryError('');
+    setGalleryItems((prev) =>
+      [...prev, { kind: 'url' as const, value: clean }].slice(
+        0,
+        LIMITS.PRODUCT_GALLERY_MAX
+      )
+    );
     setGalleryUrlDraft('');
   };
 
@@ -735,14 +833,24 @@ export function ProductManagerModal({
           ? editingProduct.id
           : `prod_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
 
-      const nextGalleryUrls = galleryItems
+      const effectiveGalleryItems = [...galleryItems];
+      const pendingGalleryUrl = galleryUrlDraft.trim();
+      if (
+        pendingGalleryUrl &&
+        effectiveGalleryItems.length < LIMITS.PRODUCT_GALLERY_MAX &&
+        isValidUrlOrPath(pendingGalleryUrl)
+      ) {
+        effectiveGalleryItems.push({ kind: 'url', value: pendingGalleryUrl });
+      }
+
+      const nextGalleryUrls = effectiveGalleryItems
         .filter((item) => item.kind === 'url' && isValidUrlOrPath(item.value))
         .map((item) => item.value.trim())
         .slice(0, LIMITS.PRODUCT_GALLERY_MAX);
 
       const usedSlots = new Set<string>();
       const uploadAssignments: { id: string; value: string; isNew: boolean }[] = [];
-      galleryItems
+      effectiveGalleryItems
         .filter((item) => item.kind === 'upload')
         .slice(0, LIMITS.PRODUCT_GALLERY_MAX)
         .forEach((item) => {
@@ -775,6 +883,27 @@ export function ProductManagerModal({
       const safeStockQty = hasStockQtyInput ? Math.round(parsedStockQty) : undefined;
       const effectiveInStock =
         safeStockQty !== undefined && safeStockQty === 0 ? false : inStock;
+
+      // Write uploaded cover & extra gallery images FIRST so product doc never references missing docs
+      if (uploadedImageData) {
+        await setDoc(doc(db, 'productImages', targetId), {
+          imageData: uploadedImageData,
+          ownerId: user.uid,
+          updatedAt: serverTimestamp(),
+        });
+      }
+
+      await Promise.all(
+        uploadAssignments.map((item) =>
+          item.isNew
+            ? setDoc(doc(db, 'productImages', item.id), {
+                imageData: item.value,
+                ownerId: user.uid,
+                updatedAt: serverTimestamp(),
+              })
+            : Promise.resolve()
+        )
+      );
 
       if (editingProduct && !editingProduct.isStarterPreview) {
         await updateDoc(doc(db, 'products', targetId), {
@@ -823,33 +952,15 @@ export function ProductManagerModal({
         await setDoc(doc(db, 'products', targetId), newProductDoc);
       }
 
-      // Save or clear uploaded cover photo in /productImages/{targetId}
-      if (uploadedImageData) {
-        await setDoc(doc(db, 'productImages', targetId), {
-          imageData: uploadedImageData,
-          ownerId: user.uid,
-          updatedAt: serverTimestamp(),
-        });
-      } else if (
+      // Clean up removed cover photo if switching from upload to URL
+      if (
+        !uploadedImageData &&
         editingProduct &&
         !editingProduct.isStarterPreview &&
         editingProduct.imageUrl.startsWith('data:image/')
       ) {
         await deleteDoc(doc(db, 'productImages', targetId)).catch(() => {});
       }
-
-      // Save extra gallery uploads to /productImages/{gid}
-      await Promise.all(
-        uploadAssignments.map((item) =>
-          item.isNew
-            ? setDoc(doc(db, 'productImages', item.id), {
-                imageData: item.value,
-                ownerId: user.uid,
-                updatedAt: serverTimestamp(),
-              })
-            : Promise.resolve()
-        )
-      );
 
       // Delete any removed gallery upload docs
       if (
@@ -2099,6 +2210,7 @@ export function ProductManagerModal({
                         <input
                           ref={productFileInputRef}
                           type="file"
+                          multiple
                           accept="image/*"
                           onChange={(e) => void handleProductFileChange(e)}
                           className="hidden"
@@ -2166,7 +2278,7 @@ export function ProductManagerModal({
                             ref={galleryFileInputRef}
                             type="file"
                             multiple
-                            accept="image/jpeg,image/png,image/webp,image/*"
+                            accept="image/*"
                             onChange={(e) => void handleGalleryFilesChange(e)}
                             className="hidden"
                           />
@@ -2193,7 +2305,16 @@ export function ProductManagerModal({
                             type="text"
                             maxLength={LIMITS.IMAGE_URL_MAX}
                             value={galleryUrlDraft}
-                            onChange={(e) => setGalleryUrlDraft(e.target.value)}
+                            onChange={(e) => {
+                              setGalleryUrlDraft(e.target.value);
+                              if (galleryError) setGalleryError('');
+                            }}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') {
+                                e.preventDefault();
+                                handleAddGalleryUrl();
+                              }
+                            }}
                             placeholder="অতিরিক্ত ছবির লিংক (https://...)"
                             className="flex-1 min-w-0 px-3 py-1.5 text-xs border border-slate-300 rounded-lg"
                           />
@@ -2209,6 +2330,12 @@ export function ProductManagerModal({
                             যোগ করুন
                           </button>
                         </div>
+
+                        {galleryError && (
+                          <p className="text-[11px] font-medium text-red-700 bg-red-50 border border-red-200 rounded-lg px-2.5 py-1.5">
+                            {galleryError}
+                          </p>
+                        )}
 
                         {galleryItems.length > 0 && (
                           <div className="flex flex-wrap gap-2">
@@ -2340,7 +2467,7 @@ export function ProductManagerModal({
                     </button>
                     <button
                       type="submit"
-                      disabled={savingProduct}
+                      disabled={savingProduct || uploadingPhoto || uploadingGallery}
                       className="inline-flex items-center gap-1.5 px-5 py-2.5 text-sm font-semibold text-white bg-emerald-600 hover:bg-emerald-700 disabled:bg-emerald-400 rounded-lg transition-colors cursor-pointer"
                     >
                       <Plus className="w-4 h-4" />

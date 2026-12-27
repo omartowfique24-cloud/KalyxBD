@@ -4,13 +4,14 @@ export async function compressImageFile(
   file: File,
   options?: { maxWidth?: number; maxHeight?: number; keepPngAlpha?: boolean }
 ): Promise<string> {
-  const allowedMimeTypes = new Set([
-    'image/jpeg',
-    'image/png',
-    'image/webp',
-    'image/gif',
-  ]);
-  if (!allowedMimeTypes.has(file.type.toLowerCase())) {
+  const lowerType = (file.type || '').toLowerCase();
+  const lowerName = (file.name || '').toLowerCase();
+  const hasImageExt = /\.(jpe?g|png|webp|gif|bmp|avif|heic|heif)$/i.test(
+    lowerName
+  );
+  const isImageFile =
+    lowerType.startsWith('image/') || (!lowerType && hasImageExt);
+  if (!isImageFile) {
     throw new Error('শুধুমাত্র JPG, PNG, WebP বা GIF ছবির ফাইল নির্বাচন করুন।');
   }
   if (file.size > 15 * 1024 * 1024) {
