@@ -53,7 +53,7 @@ interface QrStudioModalProps {
   onToast: (msg: string) => void;
 }
 
-const LIVE_STORE_URL = 'https://ecohue.vercel.app';
+const LIVE_STORE_URL = 'https://kalyxbd.vercel.app';
 
 type PrintPayload =
   | { kind: 'shop'; qrDataUrl: string; targetUrl: string }
@@ -136,6 +136,7 @@ function parseScannedQr(raw: string, products: Product[]): ScanResult {
         };
       }
       const isStoreHost =
+        parsed.hostname === 'kalyxbd.vercel.app' ||
         parsed.hostname === 'ecohue.vercel.app' ||
         parsed.hostname === window.location.hostname;
       if (isStoreHost) {
